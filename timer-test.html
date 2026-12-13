@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Тест таймера</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #f2f4f7; margin: 0; padding: 16px; color: #1c1c1e; }
+  .wrap { max-width: 520px; margin: 0 auto; }
+  .card { background: #fff; border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+  h1 { font-size: 22px; margin: 0 0 12px; }
+  h2 { font-size: 17px; margin: 0 0 6px; }
+  p { margin: 0 0 10px; font-size: 14px; color: #4b5563; }
+  .btn { display: inline-block; background: #2563eb; color: #fff; border: 0; border-radius: 8px;
+         padding: 12px 16px; font-size: 16px; text-decoration: none; cursor: pointer; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Тест таймера</h1>
+
+  <div class="card">
+    <h2>Спроба 1: таймер у «Годиннику»</h2>
+    <p>Має відкритися додаток «Годинник» із таймером на 1 хвилину та підписом «Тест таймера».</p>
+    <a id="timerBtn" class="btn" href="#">Поставити таймер на 1 хв</a>
+  </div>
+
+  <div class="card">
+    <h2>Спроба 2: подія в календарі зі сповіщенням</h2>
+    <p>Завантажиться файл. Відкрий його (кнопка «Відкрити» у сповіщенні про завантаження), календар запропонує додати подію, яка почнеться за 2 хвилини.</p>
+    <button id="icsBtn" class="btn">Створити нагадування через 2 хв</button>
+  </div>
+</div>
+
+<script>
+  // Будуємо спеціальне посилання, яке Chrome передає додатку «Годинник».
+  //   seconds — на скільки секунд таймер
+  //   message — підпис таймера
+  function timerLink(seconds, message) {
+    return "intent:#Intent;action=android.intent.action.SET_TIMER;" +
+      "i.android.intent.extra.alarm.LENGTH=" + seconds + ";" +
+      "S.android.intent.extra.alarm.MESSAGE=" + encodeURIComponent(message) + ";" +
+      "end";
+  }
+
+  // Будуємо вміст файла-події для календаря (формат .ics)
+  function pad(n) { return String(n).padStart(2, "0"); }
+  function icsDate(d) {
+    return d.getUTCFullYear() + pad(d.getUTCMonth() + 1) + pad(d.getUTCDate()) + "T" +
+      pad(d.getUTCHours()) + pad(d.getUTCMinutes()) + pad(d.getUTCSeconds()) + "Z";
+  }
+  function makeIcs(title, startDate) {
+    const end = new Date(startDate.getTime() + 5 * 60000);
+    return [
+      "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//charge-tracker//UK", "BEGIN:VEVENT",
+      "UID:" + Date.now() + "@charge-tracker", "DTSTAMP:" + icsDate(new Date()),
+      "DTSTART:" + icsDate(startDate), "DTEND:" + icsDate(end), "SUMMARY:" + title,
+      "BEGIN:VALARM", "TRIGGER:PT0S", "ACTION:DISPLAY", "DESCRIPTION:" + title, "END:VALARM",
+      "END:VEVENT", "END:VCALENDAR"
+    ].join("\r\n");
+  }
+
+  document.getElementById("timerBtn").href = timerLink(60, "Тест таймера");
+
+  document.getElementById("icsBtn").addEventListener("click", () => {
+    const start = new Date(Date.now() + 2 * 60000);
+    const blob = new Blob([makeIcs("Тест нагадування", start)], { type: "text/calendar" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "reminder.ics";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  });
+</script>
+</body>
+</html>
