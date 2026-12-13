@@ -136,6 +136,20 @@
                 flex: 1;
                 min-width: 140px;
             }
+
+        form label {
+            font-size: 14px;
+            color: #4b5563;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        form input#newHours {
+            flex: 0 0 70px;
+            min-width: 0;
+            width: 70px;
+        }
     </style>
 </head>
 <body>
@@ -154,6 +168,7 @@
       <option value="powerbank">Павербанк</option>
       <option value="other">Інше</option>
     </select>
+    <label>Повна зарядка, год: <input id="newHours" type="number" min="0.5" max="24" step="0.5" value="2"></label>
     <button class="main" type="submit">Додати</button>
   </form>
 </div>
@@ -265,12 +280,16 @@
       const quickButtons = quickLevels.map(n =>
         `<button data-q="${n}">${n === 0 ? "Розряджена" : n === 100 ? "Заряджена" : n + "%"}</button>`).join("");
       // Скільки ще заряджати
-      const hours = hoursToFull(d.level, CHARGE_HOURS[d.type] || 2);
+      // Свій час пристрою (d.hours), а якщо його немає — стандартний для типу
+      const fullTime = d.hours || CHARGE_HOURS[d.type] || 2;
+      const hours = hoursToFull(d.level, fullTime);
+      // Кнопка нагадування показується, лише якщо пристрій ще не заряджений
+      const remindButton = d.level < 100 ? `<button class="remind">🔔 Нагадати в календарі</button>` : "";
       let timeLine = "";
       if (d.level < 100) {
         const ready = new Date(Date.now() + hours * 3600000)
           .toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" });
-        timeLine = `<div class="small">До повного заряду: ~${formatHours(hours)}` +
+        timeLine = `<div class="small">До повного заряду: ~${formatHours(hours)} (повна зарядка ${formatHours(fullTime)})` +
           (d.charging ? ` · буде готово близько ${ready}` : "") + `</div>`;
       }
       card.innerHTML = `
@@ -287,6 +306,7 @@
         </div>
         <div class="btns">
           <button class="main charge">${d.charging ? "Зняв із зарядки" : "Поставив на зарядку"}</button>
+          ${remindButton}
         </div>
         <div class="small">Оновлено: ${d.updated || "—"}</div>`;
       // Назву вставляємо як текст (безпечно)
@@ -298,10 +318,66 @@
       card.querySelector("input[type=range]").addEventListener("change", e => setLevel(d.id, e.target.value));
       card.querySelectorAll("[data-q]").forEach(b => b.addEventListener("click", () => setLevel(d.id, b.dataset.q)));
       card.querySelector(".charge").addEventListener("click", () => toggleCharging(d.id));
+      const remindBtn = card.querySelector(".remind");
+      if (remindBtn) remindBtn.addEventListener("click", () => setReminder(d.name, hours));
       card.querySelector(".del").addEventListener("click", () => removeDevice(d.id));
       list.appendChild(card);
     });
   }
+
+  // Коли змінюють тип пристрою, у полі «Повна зарядка, год» з'являється стандартний час цього типу
+  document.getElementById("newType").addEventListener("change", function () {
+    const field = document.getElementById("newHours");   // 1. знаходимо поле
+    const type = this.value;                             // 2. який тип зараз обрано
+    field.value = CHARGE_HOURS[type];                    // 3. кладемо в поле число з таблиці
+  });
+
+  // ================= НАГАДУВАННЯ В КАЛЕНДАРІ =================
+  // ТВОЄ ЗАВДАННЯ 3: напиши функцію, яка повертає МОМЕНТ ЧАСУ, що настане
+  // через hours годин від зараз (тобто коли пристрій буде заряджений).
+  //   hours — скільки годин лишилось (може бути дробовим, напр. 1.5)
+  // Підказки:
+  //   Date.now()       — поточний час у мілісекундах
+  //   1 година         — це 3600000 мілісекунд
+  //   new Date(число)  — створює дату з такого числа мілісекунд
+  // Схожий рядок уже є вище, у render(): шукай змінну ready
+  function reminderTime(hours) {
+      return new Date(Date.now() + hours * 3600000);
+  }
+
+  // Далі все вже готове (це допоміжні функції, їх змінювати не треба)
+  function pad(n) { return String(n).padStart(2, "0"); }
+  function icsDate(d) {
+    return d.getUTCFullYear() + pad(d.getUTCMonth() + 1) + pad(d.getUTCDate()) + "T" +
+      pad(d.getUTCHours()) + pad(d.getUTCMinutes()) + pad(d.getUTCSeconds()) + "Z";
+  }
+  // У тексті події кому, крапку з комою та зворотну скісну риску треба екранувати
+  function icsText(t) {
+    return t.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\n/g, " ");
+  }
+  function makeIcs(title, startDate) {
+    const end = new Date(startDate.getTime() + 5 * 60000);
+    return [
+      "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//charge-tracker//UK", "BEGIN:VEVENT",
+      "UID:" + Date.now() + "@charge-tracker", "DTSTAMP:" + icsDate(new Date()),
+      "DTSTART:" + icsDate(startDate), "DTEND:" + icsDate(end), "SUMMARY:" + icsText(title),
+      "BEGIN:VALARM", "TRIGGER:PT0S", "ACTION:DISPLAY", "DESCRIPTION:" + icsText(title), "END:VALARM",
+      "END:VEVENT", "END:VCALENDAR"
+    ].join("\r\n");
+  }
+  // Створює файл події й "натискає" на завантаження
+  function setReminder(deviceName, hours) {
+    const start = reminderTime(hours);
+    const title = "Зняти з зарядки: " + deviceName;
+    const blob = new Blob([makeIcs(title, start)], { type: "text/calendar" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "charge-reminder.ics";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+  // ===========================================================
 
   // Додавання нового пристрою
   document.getElementById("addForm").addEventListener("submit", e => {
@@ -310,6 +386,7 @@
       id: Date.now(),
       name: document.getElementById("newName").value.trim(),
       type: document.getElementById("newType").value,
+      hours: Number(document.getElementById("newHours").value),
       level: 0,
       charging: false,
       updated: ""
